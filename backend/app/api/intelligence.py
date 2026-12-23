@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.documents import _get_accessible_document, run_clause_detection
-from app.auth.security import get_current_user
+from app.auth.security import get_public_user
 from app.database.session import get_db
 from app.models.entities import ChatHistory, Clause, Deadline, Document, Report, RiskAnalysis, User
 from app.rag.pipeline import rag_pipeline
@@ -35,7 +35,7 @@ router = APIRouter(tags=["Intelligence & Reports"])
 def rag_chat(
     payload: ChatRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     doc = _get_accessible_document(payload.document_id, current_user, db)
@@ -60,7 +60,7 @@ def rag_chat(
 def search_documents(
     q: str = Query(..., min_length=2, max_length=200),
     document_id: Optional[str] = Query(default=None),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     query_str = q.strip()
@@ -100,7 +100,7 @@ def search_documents(
 def compare_documents(
     payload: CompareRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     if payload.document_a_id == payload.document_b_id:
@@ -144,7 +144,7 @@ def compare_documents(
 
 
 @router.get("/glossary/{term}", response_model=GlossaryResponse)
-def get_glossary_term(term: str, current_user: User = Depends(get_current_user)):
+def get_glossary_term(term: str, current_user: User = Depends(get_public_user)):
     cleaned = term.strip()
     if len(cleaned) < 2 or len(cleaned) > 100:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid glossary term.")
@@ -152,7 +152,7 @@ def get_glossary_term(term: str, current_user: User = Depends(get_current_user))
 
 
 @router.post("/translate", response_model=TranslateResponse)
-def translate_text(payload: TranslateRequest, current_user: User = Depends(get_current_user)):
+def translate_text(payload: TranslateRequest, current_user: User = Depends(get_public_user)):
     return TranslateResponse(**translate_explanation(payload.text, payload.target_language))
 
 
@@ -160,7 +160,7 @@ def translate_text(payload: TranslateRequest, current_user: User = Depends(get_c
 def download_pdf_report(
     document_id: str,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     doc = _get_accessible_document(document_id, current_user, db)

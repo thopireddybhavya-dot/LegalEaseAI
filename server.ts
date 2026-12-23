@@ -1,14 +1,11 @@
 import express from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
-import fs from 'fs';
 import crypto from 'crypto';
 import multer from 'multer';
 import mammoth from 'mammoth';
 import { z } from 'zod';
 import { GoogleGenAI } from '@google/genai';
-import { initializeApp, getApps, getApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 import { createServer as createViteServer } from 'vite';
 import { SAMPLE_CONTRACTS } from './server/samples.ts';
 
@@ -17,26 +14,18 @@ dotenv.config();
 const app = express();
 const PORT = 3000;
 
+// Trust reverse proxy so rate limiting keys on the real client IP
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '25mb' }));
 
-// Initialize Firebase Admin ONLY for verifyIdToken (requires zero IAM roles)
-const firebaseConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-let firebaseProjectId = process.env.FIREBASE_PROJECT_ID || '';
-if (!firebaseProjectId && fs.existsSync(firebaseConfigPath)) {
-  try {
-    const raw = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf-8'));
-    firebaseProjectId = raw.projectId || '';
-  } catch {
-    // Ignore parse failure
-  }
-}
+// Baseline security headers (omit X-Frame-Options so AI Studio iframe preview works)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 
-const adminApp = getApps().length
-  ? getApp()
-  : initializeApp(firebaseProjectId ? { projectId: firebaseProjectId } : undefined);
-const adminAuth = getAuth(adminApp);
-
-// Shared Gemini client (server-side only)
+// Shared Gemini client (server-side only — API key never exposed to browser)
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -47,6 +36,70 @@ function getGeminiClient(): GoogleGenAI {
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
 }
+
+// Per-IP sliding-window rate limiter for public endpoints (abuse & cost protection)
+interface RateBucket {
+  timestamps: number[];
+}
+
+function createRateLimiter(options: { name: string; windowMs: number; maxRequests: number }) {
+  const buckets = new Map<string, RateBucket>();
+
+  // Periodic cleanup to keep memory bounded
+  const cleanupTimer = setInterval(() => {
+    const cutoff = Date.now() - options.windowMs;
+    for (const [ip, bucket] of buckets.entries()) {
+      bucket.timestamps = bucket.timestamps.filter((t) => t > cutoff);
+      if (bucket.timestamps.length === 0) {
+        buckets.delete(ip);
+      }
+    }
+  }, 5 * 60 * 1000);
+  cleanupTimer.unref?.();
+
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const ip = String(req.ip || req.socket.remoteAddress || 'unknown').slice(0, 80);
+    const now = Date.now();
+    const cutoff = now - options.windowMs;
+
+    const bucket = buckets.get(ip) || { timestamps: [] };
+    bucket.timestamps = bucket.timestamps.filter((t) => t > cutoff);
+
+    if (bucket.timestamps.length >= options.maxRequests) {
+      const oldest = bucket.timestamps[0] || now;
+      const retryAfterSec = Math.max(1, Math.ceil((oldest + options.windowMs - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: `Rate limit reached for ${options.name}. Please wait ${retryAfterSec} seconds before trying again.`,
+      });
+      return;
+    }
+
+    bucket.timestamps.push(now);
+    buckets.set(ip, bucket);
+    next();
+  };
+}
+
+const generalApiLimiter = createRateLimiter({
+  name: 'LegalEase API',
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 120,
+});
+
+const analyzeLimiter = createRateLimiter({
+  name: 'document analysis',
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 12,
+});
+
+const aiActionLimiter = createRateLimiter({
+  name: 'AI queries',
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 40,
+});
+
+app.use('/api', generalApiLimiter);
 
 // Multer in-memory storage with strict size and MIME/extension filtering
 const upload = multer({
@@ -70,33 +123,6 @@ const upload = multer({
     }
   },
 });
-
-// Middleware: verify Firebase ID token on all protected /api/* routes
-interface AuthedRequest extends express.Request {
-  uid?: string;
-  userEmail?: string;
-}
-
-async function requireAuth(req: AuthedRequest, res: express.Response, next: express.NextFunction) {
-  try {
-    const authHeader = req.headers.authorization || '';
-    if (!authHeader.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Authentication required. Please sign in.' });
-      return;
-    }
-    const token = authHeader.slice(7).trim();
-    if (!token) {
-      res.status(401).json({ error: 'Missing authentication token.' });
-      return;
-    }
-    const decoded = await adminAuth.verifyIdToken(token);
-    req.uid = decoded.uid;
-    req.userEmail = decoded.email;
-    next();
-  } catch (err) {
-    res.status(401).json({ error: 'Invalid or expired session token. Please sign in again.' });
-  }
-}
 
 // Helper: clean JSON extraction from model output
 function safeParseJson<T>(rawText: string | undefined, fallback?: T): T {
@@ -301,7 +327,7 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'LegalEase AI' });
 });
 
-app.get('/api/sample-contracts', requireAuth, (_req, res) => {
+app.get('/api/sample-contracts', (_req, res) => {
   res.json({ samples: SAMPLE_CONTRACTS });
 });
 
@@ -410,7 +436,7 @@ const ANALYSIS_RESPONSE_SCHEMA = {
 };
 
 // POST /api/analyze — Supports file upload (PDF, DOCX, TXT, JPG, PNG) OR raw pasted text
-app.post('/api/analyze', requireAuth, upload.single('file'), async (req: AuthedRequest, res) => {
+app.post('/api/analyze', analyzeLimiter, upload.single('file'), async (req, res) => {
   try {
     const ai = getGeminiClient();
     const file = req.file;
@@ -730,7 +756,7 @@ const chatSchema = z.object({
   ).max(50).optional().default([]),
 });
 
-app.post('/api/chat', requireAuth, async (req: AuthedRequest, res) => {
+app.post('/api/chat', aiActionLimiter, async (req, res) => {
   try {
     const parsedBody = chatSchema.safeParse(req.body);
     if (!parsedBody.success) {
@@ -747,7 +773,7 @@ app.post('/api/chat', requireAuth, async (req: AuthedRequest, res) => {
       .update(pages.map((p) => p.text.slice(0, 120)).join('|') + clauses.length)
       .digest('hex')
       .slice(0, 12);
-    const cacheKey = `${req.uid}:${documentId}:${hash}`;
+    const cacheKey = `pub:${documentId}:${hash}`;
 
     let cached = vectorCache.get(cacheKey);
     if (!cached) {
@@ -892,7 +918,7 @@ const translateSchema = z.object({
   recommendations: z.array(z.string()).max(20),
 });
 
-app.post('/api/translate', requireAuth, async (req: AuthedRequest, res) => {
+app.post('/api/translate', aiActionLimiter, async (req, res) => {
   try {
     const body = translateSchema.safeParse(req.body);
     if (!body.success) {
@@ -975,7 +1001,7 @@ const compareSchema = z.object({
   ).max(50),
 });
 
-app.post('/api/compare', requireAuth, async (req: AuthedRequest, res) => {
+app.post('/api/compare', aiActionLimiter, async (req, res) => {
   try {
     const parsedBody = compareSchema.safeParse(req.body);
     if (!parsedBody.success) {
@@ -1057,7 +1083,7 @@ For each difference provide clear leftText/rightText excerpts, page numbers, con
 });
 
 // POST /api/glossary-define — Instant AI explanation for any legal term
-app.post('/api/glossary-define', requireAuth, async (req: AuthedRequest, res) => {
+app.post('/api/glossary-define', aiActionLimiter, async (req, res) => {
   try {
     const term = typeof req.body?.term === 'string' ? req.body.term.trim().slice(0, 100) : '';
     const language = ['en', 'te', 'hi', 'ta'].includes(req.body?.language) ? req.body.language : 'en';

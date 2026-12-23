@@ -1,4 +1,3 @@
-import { auth } from './firebase';
 import type {
   SupportedLanguage,
   DocumentPage,
@@ -17,17 +16,6 @@ export interface SampleContractDTO {
   text: string;
 }
 
-async function getAuthHeaders(isJson = true): Promise<Record<string, string>> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Please sign in to perform this action.');
-  const token = await user.getIdToken();
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-  };
-  if (isJson) headers['Content-Type'] = 'application/json';
-  return headers;
-}
-
 async function parseError(res: Response): Promise<string> {
   try {
     const data = await res.json();
@@ -38,8 +26,7 @@ async function parseError(res: Response): Promise<string> {
 }
 
 export async function fetchSampleContracts(): Promise<SampleContractDTO[]> {
-  const headers = await getAuthHeaders(false);
-  const res = await fetch('/api/sample-contracts', { headers });
+  const res = await fetch('/api/sample-contracts');
   if (!res.ok) throw new Error(await parseError(res));
   const data = await res.json();
   return data.samples || [];
@@ -87,14 +74,12 @@ export interface AnalyzeApiResponse {
 }
 
 export async function analyzeFile(file: File, customTitle?: string): Promise<AnalyzeApiResponse> {
-  const headers = await getAuthHeaders(false);
   const formData = new FormData();
   formData.append('file', file);
   if (customTitle?.trim()) formData.append('title', customTitle.trim());
 
   const res = await fetch('/api/analyze', {
     method: 'POST',
-    headers,
     body: formData,
   });
   if (!res.ok) throw new Error(await parseError(res));
@@ -102,10 +87,9 @@ export async function analyzeFile(file: File, customTitle?: string): Promise<Ana
 }
 
 export async function analyzeText(text: string, title?: string): Promise<AnalyzeApiResponse> {
-  const headers = await getAuthHeaders(true);
   const res = await fetch('/api/analyze', {
     method: 'POST',
-    headers,
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, title }),
   });
   if (!res.ok) throw new Error(await parseError(res));
@@ -127,10 +111,9 @@ export async function askGroundedRag(params: {
   pages: DocumentPage[];
   clauses: ExtractedClause[];
 }): Promise<ChatApiResponse> {
-  const headers = await getAuthHeaders(true);
   const res = await fetch('/api/chat', {
     method: 'POST',
-    headers,
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       documentId: params.documentId,
       question: params.question,
@@ -159,10 +142,9 @@ export async function translateDocumentExplanations(params: {
   responsibilities: Array<{ id: string; title: string; description: string }>;
   recommendations: string[];
 }): Promise<TranslatedExplanations> {
-  const headers = await getAuthHeaders(true);
   const res = await fetch('/api/translate', {
     method: 'POST',
-    headers,
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       targetLanguage: params.targetLanguage,
       summaryOneSentence: params.summaryOneSentence,
@@ -202,10 +184,9 @@ export async function compareContractsApi(params: {
   modifiedCount: number;
   diffs: DiffItem[];
 }> {
-  const headers = await getAuthHeaders(true);
   const res = await fetch('/api/compare', {
     method: 'POST',
-    headers,
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       leftTitle: params.leftTitle,
       rightTitle: params.rightTitle,
@@ -231,10 +212,9 @@ export async function defineGlossaryTerm(
   term: string,
   language: SupportedLanguage
 ): Promise<GlossaryEntry> {
-  const headers = await getAuthHeaders(true);
   const res = await fetch('/api/glossary-define', {
     method: 'POST',
-    headers,
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ term, language }),
   });
   if (!res.ok) throw new Error(await parseError(res));

@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Scale,
@@ -11,7 +10,7 @@ import {
   GitCompare,
   BookOpen,
   FileDown,
-  Shield,
+  BarChart3,
   Settings,
   Menu,
   X,
@@ -19,23 +18,22 @@ import {
   Bell,
   Sun,
   Moon,
-  LogOut,
   Loader2,
   AlertOctagon,
   CalendarClock,
 } from 'lucide-react';
-import { auth, ADMIN_EMAIL, testConnection, isQuotaExceededError } from './lib/firebase';
 import {
-  ensureUserProfile,
+  PUBLIC_WORKSPACE_UID,
+  getLocalProfile,
   listUserDocuments,
   listUserActivities,
   getDocumentAnalysis,
   deleteUserDocument,
   logActivity,
+  clearLocalWorkspaceData,
 } from './lib/db';
 import { generateContractPdfReport } from './lib/pdfReport';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { AuthScreen } from './components/AuthScreen';
 import { DashboardView } from './components/views/DashboardView';
 import { UploadView } from './components/views/UploadView';
 import { DocumentsView } from './components/views/DocumentsView';
@@ -55,7 +53,11 @@ import type {
   ActivityRecord,
 } from './types/legal';
 
-const NAV_ITEMS: Array<{ id: AppView; label: string; icon: React.ComponentType<{ className?: string }>; adminOnly?: boolean }> = [
+const NAV_ITEMS: Array<{
+  id: AppView;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'upload', label: 'Upload & Analyze', icon: Upload },
   { id: 'documents', label: 'Documents', icon: FileText },
@@ -64,7 +66,7 @@ const NAV_ITEMS: Array<{ id: AppView; label: string; icon: React.ComponentType<{
   { id: 'compare', label: 'Compare', icon: GitCompare },
   { id: 'glossary', label: 'Legal Glossary', icon: BookOpen },
   { id: 'reports', label: 'Reports', icon: FileDown },
-  { id: 'admin', label: 'Admin Console', icon: Shield, adminOnly: true },
+  { id: 'admin', label: 'Analytics', icon: BarChart3 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
@@ -78,14 +80,12 @@ const VIEW_TITLES: Record<AppView, string> = {
   compare: 'Compare Contracts',
   glossary: 'Legal Glossary',
   reports: 'Reports',
-  admin: 'Admin Console',
+  admin: 'Workspace Analytics',
   settings: 'Settings',
 };
 
 function LegalEaseApp() {
-  const [authReady, setAuthReady] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
-  const [profile, setProfile] = useState<UserProfileRecord | null>(null);
+  const [profile, setProfile] = useState<UserProfileRecord>(() => getLocalProfile());
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('legalease-theme') === 'dark';
@@ -98,7 +98,6 @@ function LegalEaseApp() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   const [notifOpen, setNotifOpen] = useState(false);
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const [documents, setDocuments] = useState<LegalDocumentSummary[]>([]);
   const [activities, setActivities] = useState<ActivityRecord[]>([]);
@@ -109,11 +108,13 @@ function LegalEaseApp() {
   const [activeAnalysis, setActiveAnalysis] = useState<DocumentAnalysisPayload | null>(null);
   const [loadingAnalysis, setLoadingAnalysis] = useState(false);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('summary');
-  const [citationHighlight, setCitationHighlight] = useState<{ pageNumber: number; excerpt?: string } | null>(null);
+  const [citationHighlight, setCitationHighlight] = useState<{
+    pageNumber: number;
+    excerpt?: string;
+  } | null>(null);
   const [chatInitialDocId, setChatInitialDocId] = useState<string | null>(null);
 
   const notifRef = useRef<HTMLDivElement>(null);
-  const profileRef = useRef<HTMLDivElement>(null);
 
   // Sync dark mode class on <html>
   useEffect(() => {
@@ -125,68 +126,28 @@ function LegalEaseApp() {
     }
   }, [darkMode]);
 
-  // Close popovers on outside click
+  // Close notification popover on outside click
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) setNotifOpen(false);
-      if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileMenuOpen(false);
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
-  // Test Firestore connection on boot
-  useEffect(() => {
-    testConnection();
-  }, []);
-
-  // Auth listener
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
-      setUser(firebaseUser);
-      if (!firebaseUser) {
-        setProfile(null);
-        setDocuments([]);
-        setActivities([]);
-        setActiveDoc(null);
-        setActiveAnalysis(null);
-        setAuthReady(true);
-        return;
-      }
-
-      try {
-        const userProf = await ensureUserProfile({
-          uid: firebaseUser.uid,
-          displayName: firebaseUser.displayName,
-          email: firebaseUser.email,
-          photoURL: firebaseUser.photoURL,
-        });
-        setProfile(userProf);
-      } catch (err) {
-        if (isQuotaExceededError(err)) {
-          setBannerError('Firestore daily free-tier quota exceeded. Quota resets at midnight Pacific.');
-        }
-      } finally {
-        setAuthReady(true);
-      }
-    });
-    return unsub;
-  }, []);
-
-  const refreshData = useCallback(async (uid: string) => {
+  const refreshData = useCallback(async () => {
     setLoadingData(true);
     setBannerError('');
     try {
-      const [docs, acts] = await Promise.all([listUserDocuments(uid), listUserActivities(uid)]);
+      const [docs, acts] = await Promise.all([
+        listUserDocuments(PUBLIC_WORKSPACE_UID),
+        listUserActivities(PUBLIC_WORKSPACE_UID),
+      ]);
       setDocuments(docs);
       setActivities(acts);
       return docs;
-    } catch (err: any) {
-      if (isQuotaExceededError(err)) {
-        setBannerError('Firestore daily free-tier quota exceeded. Quota resets at midnight Pacific.');
-      } else {
-        setBannerError('Could not load documents. Please refresh and try again.');
-      }
+    } catch {
+      setBannerError('Could not load saved workspace documents.');
       return [];
     } finally {
       setLoadingData(false);
@@ -194,10 +155,8 @@ function LegalEaseApp() {
   }, []);
 
   useEffect(() => {
-    if (user?.uid) {
-      refreshData(user.uid);
-    }
-  }, [user?.uid, refreshData]);
+    refreshData();
+  }, [refreshData]);
 
   const handleOpenDocument = useCallback(
     async (
@@ -224,8 +183,7 @@ function LegalEaseApp() {
   );
 
   const handleAnalysisComplete = async (newDocId: string) => {
-    if (!user) return;
-    const docs = await refreshData(user.uid);
+    const docs = await refreshData();
     const created = docs.find((d) => d.id === newDocId);
     if (created) {
       await handleOpenDocument(created, 'summary');
@@ -235,7 +193,6 @@ function LegalEaseApp() {
   };
 
   const handleDownloadReport = async (docMeta: LegalDocumentSummary) => {
-    if (!user) return;
     let payload = activeDoc?.id === docMeta.id ? activeAnalysis : null;
     if (!payload) {
       payload = await getDocumentAnalysis(docMeta.id);
@@ -245,11 +202,16 @@ function LegalEaseApp() {
       return;
     }
     generateContractPdfReport(docMeta, payload);
-    logActivity(user.uid, 'report', `Exported PDF report for ${docMeta.title}`, `${docMeta.docType} · Safety ${docMeta.overallRiskScore}/100`, docMeta.id).catch(() => {});
+    logActivity(
+      PUBLIC_WORKSPACE_UID,
+      'report',
+      `Exported PDF report for ${docMeta.title}`,
+      `${docMeta.docType} · Safety ${docMeta.overallRiskScore}/100`,
+      docMeta.id
+    ).catch(() => {});
   };
 
   const handleDeleteDocument = async (docMeta: LegalDocumentSummary) => {
-    if (!user) return;
     await deleteUserDocument(docMeta.id);
     setDocuments((prev) => prev.filter((d) => d.id !== docMeta.id));
     if (activeDoc?.id === docMeta.id) {
@@ -259,14 +221,15 @@ function LegalEaseApp() {
     }
   };
 
-  const handleSignOut = async () => {
-    await signOut(auth);
+  const handleClearWorkspace = () => {
+    clearLocalWorkspaceData();
+    setProfile(getLocalProfile());
+    setDocuments([]);
+    setActivities([]);
+    setActiveDoc(null);
+    setActiveAnalysis(null);
     setView('dashboard');
   };
-
-  const isAdmin = Boolean(
-    user?.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
-  );
 
   const notifications = [
     ...documents
@@ -275,7 +238,9 @@ function LegalEaseApp() {
       .map((d) => ({
         id: `risk-${d.id}`,
         title: `High risk flagged: ${d.title}`,
-        sub: `Safety score ${d.overallRiskScore}/100 · ${d.highRiskCount} critical clause${d.highRiskCount === 1 ? '' : 's'}`,
+        sub: `Safety score ${d.overallRiskScore}/100 · ${d.highRiskCount} critical clause${
+          d.highRiskCount === 1 ? '' : 's'
+        }`,
         kind: 'risk' as const,
         doc: d,
       })),
@@ -291,33 +256,6 @@ function LegalEaseApp() {
       })),
   ];
 
-  if (!authReady) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-        <div className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-400">
-          <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-          Loading LegalEase AI...
-        </div>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <AuthScreen />;
-  }
-
-  const effectiveProfile: UserProfileRecord = profile || {
-    uid: user.uid,
-    displayName: user.displayName || user.email?.split('@')[0] || 'User',
-    email: user.email || '',
-    photoURL: user.photoURL || undefined,
-    preferredLanguage: 'en',
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  };
-
-  const visibleNav = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
-
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Desktop Sidebar */}
@@ -332,7 +270,7 @@ function LegalEaseApp() {
         </div>
 
         <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-          {visibleNav.map((item) => {
+          {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = view === item.id || (item.id === 'documents' && view === 'workspace');
             return (
@@ -355,14 +293,13 @@ function LegalEaseApp() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-100 dark:border-slate-800">
-          <button
-            onClick={handleSignOut}
-            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          >
-            <LogOut className="w-4 h-4 shrink-0" />
-            Sign Out
-          </button>
+        <div className="p-4 border-t border-slate-100 dark:border-slate-800">
+          <p className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
+            {profile.displayName}
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+            Public workspace · saved in browser
+          </p>
         </div>
       </aside>
 
@@ -401,7 +338,7 @@ function LegalEaseApp() {
                 </button>
               </div>
               <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-                {visibleNav.map((item) => {
+                {NAV_ITEMS.map((item) => {
                   const Icon = item.icon;
                   const active = view === item.id;
                   return (
@@ -531,60 +468,14 @@ function LegalEaseApp() {
               )}
             </div>
 
-            {/* Profile Menu */}
-            <div className="relative" ref={profileRef}>
-              <button
-                onClick={() => setProfileMenuOpen((o) => !o)}
-                className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                {effectiveProfile.photoURL ? (
-                  <img
-                    src={effectiveProfile.photoURL}
-                    alt={effectiveProfile.displayName}
-                    referrerPolicy="no-referrer"
-                    className="w-7 h-7 rounded-full object-cover"
-                  />
-                ) : (
-                  <div className="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-semibold flex items-center justify-center">
-                    {effectiveProfile.displayName.charAt(0).toUpperCase()}
-                  </div>
-                )}
-                <span className="hidden sm:inline text-xs font-medium text-slate-800 dark:text-slate-200 max-w-[110px] truncate">
-                  {effectiveProfile.displayName}
-                </span>
-              </button>
-
-              {profileMenuOpen && (
-                <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg p-2 z-40">
-                  <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 mb-1">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                      {effectiveProfile.displayName}
-                    </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {effectiveProfile.email}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      setView('settings');
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-lg text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    Workspace Settings
-                  </button>
-                  <button
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      handleSignOut();
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-lg text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
-                  >
-                    Sign Out
-                  </button>
-                </div>
-              )}
-            </div>
+            {/* Settings Quick Button */}
+            <button
+              onClick={() => setView('upload')}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Analyze
+            </button>
           </div>
         </header>
 
@@ -593,7 +484,10 @@ function LegalEaseApp() {
           {bannerError && (
             <div className="mb-5 p-3.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-3">
               <span>{bannerError}</span>
-              <button onClick={() => setBannerError('')} className="text-red-500 hover:underline shrink-0">
+              <button
+                onClick={() => setBannerError('')}
+                className="text-red-500 hover:underline shrink-0"
+              >
                 Dismiss
               </button>
             </div>
@@ -602,7 +496,7 @@ function LegalEaseApp() {
           {loadingData && documents.length === 0 ? (
             <div className="flex items-center justify-center py-24 gap-2 text-sm text-slate-500">
               <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-              Loading your contracts...
+              Loading workspace...
             </div>
           ) : (
             <AnimatePresence mode="wait">
@@ -623,7 +517,10 @@ function LegalEaseApp() {
                 )}
 
                 {view === 'upload' && (
-                  <UploadView uid={user.uid} onAnalysisComplete={handleAnalysisComplete} />
+                  <UploadView
+                    uid={PUBLIC_WORKSPACE_UID}
+                    onAnalysisComplete={handleAnalysisComplete}
+                  />
                 )}
 
                 {view === 'documents' && (
@@ -646,7 +543,7 @@ function LegalEaseApp() {
                     docMeta={activeDoc}
                     analysis={activeAnalysis}
                     loading={loadingAnalysis}
-                    defaultLanguage={effectiveProfile.preferredLanguage}
+                    defaultLanguage={profile.preferredLanguage}
                     initialTab={workspaceTab}
                     highlightTarget={citationHighlight}
                     onBack={() => setView('documents')}
@@ -661,10 +558,10 @@ function LegalEaseApp() {
 
                 {view === 'chat' && (
                   <RagChatView
-                    uid={user.uid}
+                    uid={PUBLIC_WORKSPACE_UID}
                     documents={documents}
                     initialDocId={chatInitialDocId}
-                    defaultLanguage={effectiveProfile.preferredLanguage}
+                    defaultLanguage={profile.preferredLanguage}
                     onJumpToCitation={(doc, pageNumber, excerpt) => {
                       handleOpenDocument(doc, 'source', { pageNumber, excerpt });
                     }}
@@ -682,15 +579,13 @@ function LegalEaseApp() {
 
                 {view === 'compare' && (
                   <CompareView
-                    uid={user.uid}
+                    uid={PUBLIC_WORKSPACE_UID}
                     documents={documents}
                     onNavigateUpload={() => setView('upload')}
                   />
                 )}
 
-                {view === 'glossary' && (
-                  <GlossaryView language={effectiveProfile.preferredLanguage} />
-                )}
+                {view === 'glossary' && <GlossaryView language={profile.preferredLanguage} />}
 
                 {view === 'reports' && (
                   <ReportsView
@@ -700,17 +595,17 @@ function LegalEaseApp() {
                   />
                 )}
 
-                {view === 'admin' && isAdmin && <AdminView />}
+                {view === 'admin' && <AdminView />}
 
                 {view === 'settings' && (
                   <SettingsView
-                    profile={effectiveProfile}
+                    profile={profile}
                     darkMode={darkMode}
                     onToggleTheme={setDarkMode}
                     onProfileUpdated={(updates) =>
-                      setProfile((prev) => (prev ? { ...prev, ...updates } : prev))
+                      setProfile((prev) => ({ ...prev, ...updates }))
                     }
-                    onSignOut={handleSignOut}
+                    onClearWorkspace={handleClearWorkspace}
                   />
                 )}
               </motion.div>

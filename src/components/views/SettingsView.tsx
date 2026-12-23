@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sun, Moon, Globe, LogOut, Check, Loader2 } from 'lucide-react';
+import { Sun, Moon, Globe, Trash2, Check, Loader2 } from 'lucide-react';
 import { LANGUAGE_LABELS, type SupportedLanguage, type UserProfileRecord } from '../../types/legal';
 import { updateUserPreferences } from '../../lib/db';
 
@@ -8,7 +8,7 @@ interface SettingsViewProps {
   darkMode: boolean;
   onToggleTheme: (dark: boolean) => void;
   onProfileUpdated: (updates: Partial<UserProfileRecord>) => void;
-  onSignOut: () => void;
+  onClearWorkspace: () => void;
 }
 
 export function SettingsView({
@@ -16,12 +16,13 @@ export function SettingsView({
   darkMode,
   onToggleTheme,
   onProfileUpdated,
-  onSignOut,
+  onClearWorkspace,
 }: SettingsViewProps) {
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [language, setLanguage] = useState<SupportedLanguage>(profile.preferredLanguage);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,7 +45,7 @@ export function SettingsView({
           Workspace Settings
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Manage your profile, default AI explanation language, and visual appearance.
+          Customize your workspace label, default AI explanation language, and visual appearance. No account is required.
         </p>
       </div>
 
@@ -54,7 +55,7 @@ export function SettingsView({
       >
         <div>
           <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-            Display Name
+            Workspace Name
           </label>
           <input
             type="text"
@@ -62,18 +63,6 @@ export function SettingsView({
             onChange={(e) => setDisplayName(e.target.value)}
             required
             className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-slate-100"
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-            Email Address
-          </label>
-          <input
-            type="text"
-            disabled
-            value={profile.email}
-            className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/40 text-sm text-slate-500 dark:text-slate-400"
           />
         </div>
 
@@ -134,21 +123,41 @@ export function SettingsView({
         </div>
       </div>
 
-      {/* Sign Out */}
+      {/* Clear Local Data */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex items-center justify-between gap-4">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Account Session</h2>
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Local Workspace Data</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Sign out of LegalEase AI on this device.
+            Documents and chat history are stored privately in this browser. Clear everything at any time.
           </p>
         </div>
-        <button
-          onClick={onSignOut}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-medium transition-colors"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          Sign Out
-        </button>
+        {confirmClear ? (
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setConfirmClear(false)}
+              className="px-3 py-2 rounded-lg text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={() => {
+                setConfirmClear(false);
+                onClearWorkspace();
+              }}
+              className="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-medium"
+            >
+              Confirm Clear
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setConfirmClear(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-medium transition-colors shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Clear Data
+          </button>
+        )}
       </div>
     </div>
   );

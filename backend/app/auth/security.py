@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -10,11 +11,14 @@ import bcrypt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config.settings import get_settings
 from app.database.session import get_db
 from app.models.entities import User, UserRole
+
+PUBLIC_GUEST_EMAIL = "guest@public.legalease.local"
 
 settings = get_settings()
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -153,6 +157,43 @@ def get_current_user(
             detail="User account not found or inactive.",
         )
     return user
+
+
+def get_public_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    """Resolve authenticated JWT user when provided, otherwise use a scoped public guest account.
+
+    This enables public no-login access to analysis endpoints while preserving strict
+    token validation if credentials are supplied and keeping admin endpoints locked down.
+    """
+    if credentials and credentials.credentials:
+        return get_current_user(credentials, db)
+
+    guest = db.query(User).filter(User.email == PUBLIC_GUEST_EMAIL).first()
+    if guest:
+        return guest
+
+    guest = User(
+        full_name="Public Guest",
+        email=PUBLIC_GUEST_EMAIL,
+        hashed_password=hash_password(secrets.token_urlsafe(32)),
+        role=UserRole.USER,
+        preferred_language="en",
+        is_active=True,
+    )
+    db.add(guest)
+    try:
+        db.commit()
+        db.refresh(guest)
+        return guest
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(User).filter(User.email == PUBLIC_GUEST_EMAIL).first()
+        if existing:
+            return existing
+        raise
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:

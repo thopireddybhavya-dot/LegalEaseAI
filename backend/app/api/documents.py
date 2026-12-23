@@ -6,7 +6,7 @@ from typing import List
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.auth.security import get_current_user
+from app.auth.security import get_public_user
 from app.config.settings import get_settings
 from app.database.session import get_db
 from app.models.entities import (
@@ -61,7 +61,7 @@ async def upload_document(
     request: Request,
     file: UploadFile = File(...),
     title: str = Form(default=""),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     saved_path, orig_name, stored_name, file_type, size = await validate_and_save_upload(file)
@@ -147,7 +147,7 @@ async def upload_document(
 
 @router.get("", response_model=List[DocumentListItem])
 def list_documents(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     return (
@@ -161,7 +161,7 @@ def list_documents(
 @router.get("/{doc_id}", response_model=DocumentDetailResponse)
 def get_document(
     doc_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     return _get_accessible_document(doc_id, current_user, db)
@@ -171,7 +171,7 @@ def get_document(
 def delete_document(
     doc_id: str,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     doc = _get_accessible_document(doc_id, current_user, db)
@@ -189,7 +189,7 @@ def delete_document(
 @router.post("/{doc_id}/clauses", response_model=ClauseDetectionResponse)
 def run_clause_detection(
     doc_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     doc = _get_accessible_document(doc_id, current_user, db)
@@ -219,7 +219,7 @@ def run_clause_detection(
 @router.post("/{doc_id}/simplify", response_model=SimplifyResponse)
 def simplify_document_clauses(
     doc_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     doc = _get_accessible_document(doc_id, current_user, db)
@@ -252,7 +252,7 @@ def simplify_document_clauses(
 @router.post("/{doc_id}/risk-analysis", response_model=RiskAnalysisResponse)
 def run_risk_analysis(
     doc_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     doc = _get_accessible_document(doc_id, current_user, db)
@@ -313,7 +313,7 @@ def run_risk_analysis(
 @router.get("/{doc_id}/rights", response_model=RightsResponse)
 def get_rights(
     doc_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     doc = _get_accessible_document(doc_id, current_user, db)
@@ -323,7 +323,7 @@ def get_rights(
 @router.get("/{doc_id}/responsibilities", response_model=ResponsibilitiesResponse)
 def get_responsibilities(
     doc_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     doc = _get_accessible_document(doc_id, current_user, db)
@@ -333,7 +333,7 @@ def get_responsibilities(
 @router.get("/{doc_id}/deadlines", response_model=DeadlinesResponse)
 def get_deadlines(
     doc_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     doc = _get_accessible_document(doc_id, current_user, db)
@@ -349,7 +349,7 @@ def get_deadlines(
 @router.get("/{doc_id}/summary", response_model=SummaryResponse)
 def get_summary(
     doc_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_public_user),
     db: Session = Depends(get_db),
 ):
     doc = _get_accessible_document(doc_id, current_user, db)

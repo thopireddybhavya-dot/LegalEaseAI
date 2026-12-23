@@ -105,3 +105,26 @@ def test_auth_and_document_workflow():
     # Delete
     deleted = client.delete(f"/api/documents/{doc_id}", headers=headers)
     assert deleted.status_code == 200
+
+
+def test_public_no_login_access_and_admin_guard():
+    # Admin endpoint remains strictly protected without credentials
+    assert client.get("/api/admin/users").status_code == 401
+
+    # Public glossary access works without authentication
+    glossary = client.get("/api/glossary/indemnification")
+    assert glossary.status_code == 200
+
+    # Public document upload, listing, analysis, and deletion work without login
+    sample = "NON-DISCLOSURE AGREEMENT\n1. Confidentiality\nParty shall keep all trade secrets confidential."
+    upload = client.post(
+        "/api/documents/upload",
+        files={"file": ("public_nda.txt", io.BytesIO(sample.encode()), "text/plain")},
+        data={"title": "Public NDA"},
+    )
+    assert upload.status_code == 201
+    doc_id = upload.json()["document_id"]
+
+    assert client.get("/api/documents").status_code == 200
+    assert client.post(f"/api/documents/{doc_id}/clauses").status_code == 200
+    assert client.delete(f"/api/documents/{doc_id}").status_code == 200

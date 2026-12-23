@@ -44,10 +44,10 @@ export function AdminView() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
-          Admin Console
+          Workspace Analytics
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Platform-wide user accounts, document classification breakdown, and AI processing volume.
+          Document classification breakdown, extracted clauses, and OCR processing volume for this workspace.
         </p>
       </div>
 
