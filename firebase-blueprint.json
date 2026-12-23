@@ -1,0 +1,154 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and display preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "preferredLanguage": { "type": "string", "enum": ["en", "te", "hi", "ta"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "LegalDocument": {
+      "title": "LegalDocument",
+      "description": "Metadata and summary for an uploaded and AI-analyzed legal contract.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "fileType": { "type": "string", "enum": ["pdf", "docx", "txt", "image", "text"] },
+        "fileSize": { "type": "integer" },
+        "isScanned": { "type": "boolean" },
+        "pageCount": { "type": "integer" },
+        "docType": { "type": "string", "maxLength": 80 },
+        "classificationConfidence": { "type": "number" },
+        "overallRiskScore": { "type": "number" },
+        "riskLevel": { "type": "string", "enum": ["Low", "Medium", "High"] },
+        "clauseCount": { "type": "integer" },
+        "highRiskCount": { "type": "integer" },
+        "mediumRiskCount": { "type": "integer" },
+        "lowRiskCount": { "type": "integer" },
+        "summaryOneSentence": { "type": "string", "maxLength": 600 },
+        "summaryOneMinute": { "type": "string", "maxLength": 2500 },
+        "summaryExecutive": { "type": "string", "maxLength": 6000 },
+        "summaryBullets": { "type": "array" },
+        "nextDeadlineDate": { "type": "string", "maxLength": 40 },
+        "nextDeadlineLabel": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerId", "title", "fileName", "fileType", "fileSize", "isScanned",
+        "pageCount", "docType", "classificationConfidence", "overallRiskScore",
+        "riskLevel", "clauseCount", "highRiskCount", "mediumRiskCount", "lowRiskCount",
+        "summaryOneSentence", "summaryOneMinute", "summaryExecutive", "summaryBullets",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "DocumentAnalysis": {
+      "title": "DocumentAnalysis",
+      "description": "Full structured analysis payload including extracted clauses, pages, rights, deadlines, glossary, and recommendations.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clauses": { "type": "array" },
+        "rights": { "type": "array" },
+        "responsibilities": { "type": "array" },
+        "deadlines": { "type": "array" },
+        "glossary": { "type": "array" },
+        "recommendations": { "type": "array" },
+        "pages": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "documentId", "clauses", "rights", "responsibilities", "deadlines", "glossary", "recommendations", "pages", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Grounded RAG Q&A message scoped to a single legal document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 10000 },
+        "language": { "type": "string", "enum": ["en", "te", "hi", "ta"] },
+        "confidence": { "type": "number" },
+        "grounded": { "type": "boolean" },
+        "citations": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "documentId", "role", "content", "language", "createdAt"]
+    },
+    "ActivityItem": {
+      "title": "ActivityItem",
+      "description": "Chronological user action log displayed on the dashboard.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["upload", "chat", "compare", "report", "translate"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "detail": { "type": "string", "maxLength": 400 },
+        "documentId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "type", "title", "detail", "createdAt"]
+    },
+    "ContractComparison": {
+      "title": "ContractComparison",
+      "description": "Saved side-by-side comparison result between two contracts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "leftDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rightDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "leftTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "rightTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 4000 },
+        "addedCount": { "type": "integer" },
+        "removedCount": { "type": "integer" },
+        "modifiedCount": { "type": "integer" },
+        "diffs": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "leftDocId", "rightDocId", "leftTitle", "rightTitle", "summary", "addedCount", "removedCount", "modifiedCount", "diffs", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private user profile and language preferences, readable and writable only by owner or admin."
+    },
+    "/documents/{docId}": {
+      "schema": { "$ref": "LegalDocument" },
+      "description": "User-owned analyzed contract metadata and summaries."
+    },
+    "/documents/{docId}/analysis/{analysisId}": {
+      "schema": { "$ref": "DocumentAnalysis" },
+      "description": "Full structured clause, deadline, rights, glossary, and page text payload."
+    },
+    "/documents/{docId}/chats/{messageId}": {
+      "schema": { "$ref": "ChatMessage" },
+      "description": "Grounded RAG chat transcript and citations scoped to a document."
+    },
+    "/activities/{activityId}": {
+      "schema": { "$ref": "ActivityItem" },
+      "description": "User activity log for recent actions on the dashboard."
+    },
+    "/comparisons/{compId}": {
+      "schema": { "$ref": "ContractComparison" },
+      "description": "Saved side-by-side contract comparison records."
+    }
+  }
+}
