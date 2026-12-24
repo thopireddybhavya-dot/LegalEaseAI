@@ -19,9 +19,9 @@ interface UploadViewProps {
 }
 
 const STAGES = [
-  'Reading document & running OCR if scanned',
-  'Classifying contract type & structure',
-  'Extracting clauses & plain-language meanings',
+  'Reading document & extracting text',
+  'Running OCR if document is scanned',
+  'Classifying contract & analyzing clauses',
   'Evaluating risks, rights & deadlines',
   'Saving structured analysis & citations',
 ];
@@ -35,6 +35,7 @@ export function UploadView({ uid, onAnalysisComplete }: UploadViewProps) {
   const [samples, setSamples] = useState<SampleContractDTO[]>([]);
   const [processing, setProcessing] = useState(false);
   const [stageIdx, setStageIdx] = useState(0);
+  const [stageDetail, setStageDetail] = useState('');
   const [error, setError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -43,14 +44,6 @@ export function UploadView({ uid, onAnalysisComplete }: UploadViewProps) {
       .then((list) => setSamples(list))
       .catch(() => {});
   }, []);
-
-  useEffect(() => {
-    if (!processing) return;
-    const timer = setInterval(() => {
-      setStageIdx((prev) => (prev < STAGES.length - 1 ? prev + 1 : prev));
-    }, 3800);
-    return () => clearInterval(timer);
-  }, [processing]);
 
   const validateAndSetFile = (file: File) => {
     setError('');
@@ -81,29 +74,38 @@ export function UploadView({ uid, onAnalysisComplete }: UploadViewProps) {
     setError('');
     setProcessing(true);
     setStageIdx(0);
+    setStageDetail('Uploading document to server...');
+
+    const handleProgress = (event: { step: number; message: string }) => {
+      setStageIdx(Math.max(0, Math.min(STAGES.length - 1, event.step)));
+      if (event.message) setStageDetail(event.message);
+    };
+
     try {
       let result;
       if (opts?.sample) {
-        result = await analyzeText(opts.sample.text, opts.sample.title);
+        result = await analyzeText(opts.sample.text, opts.sample.title, handleProgress);
       } else if (mode === 'file') {
         if (!selectedFile) {
           throw new Error('Please choose a document to analyze.');
         }
-        result = await analyzeFile(selectedFile, title);
+        result = await analyzeFile(selectedFile, title, handleProgress);
       } else {
         if (pastedText.trim().length < 40) {
           throw new Error('Please paste at least 40 characters of contract text.');
         }
-        result = await analyzeText(pastedText.trim(), title || 'Pasted Legal Document');
+        result = await analyzeText(pastedText.trim(), title || 'Pasted Legal Document', handleProgress);
       }
 
       setStageIdx(STAGES.length - 1);
+      setStageDetail('Saving structured analysis & citations...');
       const docId = await saveAnalyzedDocument(uid, result);
       onAnalysisComplete(docId);
     } catch (err: any) {
       setError(err?.message || 'Document analysis failed. Please try again.');
     } finally {
       setProcessing(false);
+      setStageDetail('');
     }
   };
 
@@ -163,7 +165,7 @@ export function UploadView({ uid, onAnalysisComplete }: UploadViewProps) {
                 Analyzing document with LegalEase AI
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                This typically takes 10–25 seconds depending on document length and OCR needs.
+                {stageDetail || 'Processing usually completes in 5–20 seconds depending on document length.'}
               </p>
             </div>
           </div>
